@@ -2,68 +2,60 @@
 import React, { useEffect, useRef, useState, memo } from 'react';
 import { Card } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
+import { Wrapper } from "@googlemaps/react-wrapper";
+import { MAPS_API_KEY } from '@/lib/config';
 
 interface MapViewProps {
   locations?: string[];
 }
 
-declare global {
-  interface Window {
-    mapmyindia: any;
-  }
+function MapViewComponent({ locations }: MapViewProps) {
+  return (
+    <Wrapper apiKey={MAPS_API_KEY} libraries={["marker", "geocoding"]}>
+      <Map locations={locations} />
+    </Wrapper>
+  );
 }
 
-function MapViewComponent({ locations }: MapViewProps) {
+function Map({ locations }: MapViewProps) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<any>(null);
-  const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [map, setMap] = useState<google.maps.Map | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    let attempts = 0;
-    const maxAttempts = 50; // Try for 5 seconds
-
-    const checkMapMyIndia = () => {
-      if (window.mapmyindia && window.mapmyindia.Map) {
-        setIsMapLoaded(true);
+    if (mapRef.current) {
+        setMap(new window.google.maps.Map(mapRef.current, {
+            center: { lat: 28.6139, lng: 77.2090 },
+            zoom: 10,
+        }));
         setLoading(false);
-      } else if (attempts < maxAttempts) {
-        attempts++;
-        setTimeout(checkMapMyIndia, 100);
-      } else {
-        setLoading(false); // Stop loading if map doesn't appear
-      }
-    };
-    checkMapMyIndia();
+    }
   }, []);
 
   useEffect(() => {
-    if (isMapLoaded && mapRef.current && !map) {
-      try {
-        const newMap = new window.mapmyindia.Map(mapRef.current, {
-          center: [28.6139, 77.2090], // Default center to Delhi, India
-          zoom: 10,
-          panControl: true,
-          zoomControl: true,
-        });
-        setMap(newMap);
-      } catch (error) {
-        console.error("Failed to initialize MapmyIndia map:", error);
-      }
-    }
-  }, [isMapLoaded, map]);
-
-  // For prototype purposes, we will not be drawing markers/routes as it requires geocoding API calls.
-  // This is a placeholder to show where that logic would go.
-  useEffect(() => {
     if (map && locations && locations.length > 0) {
-      // Future implementation:
-      // 1. Create a markers array.
-      // 2. Loop through `locations`.
-      // 3. For each location, use MapmyIndia's Geocoding API to get lat/lng.
-      // 4. Create a `new window.mapmyindia.Marker` for each location.
-      // 5. Add markers to the map.
-      // 6. Optionally, use the Routing API to draw a path between markers.
+        const geocoder = new google.maps.Geocoder();
+        const bounds = new google.maps.LatLngBounds();
+        let markers: google.maps.Marker[] = [];
+
+        locations.forEach((location) => {
+            if (!location) return;
+            geocoder.geocode({ address: location }, (results, status) => {
+                if (status === 'OK' && results) {
+                    const marker = new google.maps.marker.AdvancedMarkerElement({
+                        map: map,
+                        position: results[0].geometry.location,
+                        title: location,
+                    });
+                    bounds.extend(results[0].geometry.location);
+                    map.fitBounds(bounds);
+                } else {
+                    console.warn(`Geocode was not successful for the following reason: ${status}`);
+                }
+            });
+        });
+
     }
   }, [map, locations]);
   
@@ -76,7 +68,7 @@ function MapViewComponent({ locations }: MapViewProps) {
       )
   }
 
-  if (!isMapLoaded) {
+  if (error) {
     return (
         <div className="flex items-center justify-center bg-destructive/10 text-destructive rounded-lg" style={{ height: '400px' }}>
             <p>Failed to load map. Please check your API key.</p>
